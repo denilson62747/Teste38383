@@ -17,8 +17,9 @@ typedef struct {
     char filepath[512];
     uint64_t file_size;
 
-    // Classificacao automatica: FastFile vs Arquivo Nao Reconhecido
+    // Classificacao automatica: FastFile vs IWD vs Ignorado
     int is_fastfile;
+    int is_iwd;
     FastFileVariant variant;
     uint32_t magic;
     char magic_str[16];
@@ -57,6 +58,7 @@ typedef struct {
     uint32_t total_files;
     uint32_t processed_files;
     uint32_t fastfile_count;
+    uint32_t iwd_count;
     uint32_t unrecognized_count;
     uint32_t valid_count;
     uint32_t error_count;

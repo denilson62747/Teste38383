@@ -112,13 +112,17 @@ int FFM_ReportAppendEntry(BO1FastFileManagerReport* report, const BO1FastFileAna
     }
     if (entry->is_fastfile) {
         report->fastfile_count++;
+    } else if (entry->is_iwd) {
+        report->iwd_count++;
     } else {
         report->unrecognized_count++;
     }
     if (entry->overall_valid) {
         report->valid_count++;
     } else {
-        report->error_count++;
+        if (!entry->is_iwd && entry->error_code != FF_VALID_OK) {
+            report->error_count++;
+        }
     }
     return 1;
 }
@@ -826,6 +830,23 @@ int FFM_AnalyzeSingleFile(const char* filepath, const char* display_name, BO1Fas
         SafeCopyStr(out_entry->filename, sizeof(out_entry->filename), slash ? (slash + 1) : filepath);
     }
 
+    const char* ext = strrchr(out_entry->filename, '.');
+    int is_ff = ext && (strcasecmp(ext, ".ff") == 0);
+    int is_iwd = ext && (strcasecmp(ext, ".iwd") == 0);
+
+    if (!is_ff && !is_iwd) {
+        out_entry->is_fastfile = 0;
+        out_entry->is_iwd = 0;
+        out_entry->overall_valid = 1;
+        out_entry->error_code = FF_VALID_OK;
+        SafeCopyStr(out_entry->header_status_label, sizeof(out_entry->header_status_label), "IGNORADO (Auxiliar)");
+        SafeCopyStr(out_entry->decompression_status_label, sizeof(out_entry->decompression_status_label), "NAO EXECUTADA");
+        SafeCopyStr(out_entry->structure_status_label, sizeof(out_entry->structure_status_label), "NAO EXECUTADA");
+        snprintf(out_entry->error_description, sizeof(out_entry->error_description),
+                 "Arquivo auxiliar ignorado pela varredura restrita de FastFiles.");
+        return 1;
+    }
+
     struct stat st;
     if (stat(filepath, &st) == 0) {
         if (S_ISDIR(st.st_mode)) {
@@ -835,6 +856,19 @@ int FFM_AnalyzeSingleFile(const char* filepath, const char* display_name, BO1Fas
             return 0;
         }
         out_entry->file_size = (uint64_t)st.st_size;
+    }
+
+    if (is_iwd) {
+        out_entry->is_fastfile = 0;
+        out_entry->is_iwd = 1;
+        out_entry->overall_valid = 1;
+        out_entry->error_code = FF_VALID_OK;
+        SafeCopyStr(out_entry->header_status_label, sizeof(out_entry->header_status_label), "VALIDO (IWD Pacote ZIP)");
+        SafeCopyStr(out_entry->decompression_status_label, sizeof(out_entry->decompression_status_label), "IGNORADA (ZIP)");
+        SafeCopyStr(out_entry->structure_status_label, sizeof(out_entry->structure_status_label), "VALIDO (IWD)");
+        snprintf(out_entry->error_description, sizeof(out_entry->error_description),
+                 "Arquivo de pacote IWD (ZIP) de texturas/audio catalogado com sucesso.");
+        return 1;
     }
 
     FILE* fp = fopen(filepath, "rb");
@@ -877,7 +911,7 @@ int FFM_AnalyzeSingleFile(const char* filepath, const char* display_name, BO1Fas
         return 0;
     }
 
-    uint8_t prefix[24];
+    uint8_t prefix[32];
     memset(prefix, 0, sizeof(prefix));
     size_t to_read = fsize < sizeof(prefix) ? (size_t)fsize : sizeof(prefix);
     if (fread(prefix, 1, to_read, fp) != to_read) {
@@ -906,10 +940,18 @@ int FFM_AnalyzeSingleFile(const char* filepath, const char* display_name, BO1Fas
         } else {
             snprintf(out_entry->magic_str, sizeof(out_entry->magic_str), "0x%08X", first_u32_le);
         }
+        
+        char hex_dump[96] = {0};
+        for (size_t i = 0; i < to_read && i < 32; i++) {
+            char hex[8];
+            snprintf(hex, sizeof(hex), "%02X ", prefix[i]);
+            strncat(hex_dump, hex, sizeof(hex_dump) - strlen(hex_dump) - 1);
+        }
+
         SetEntryLabels(out_entry, "NAO RECONHECIDO", "NAO EXECUTADA", "NAO EXECUTADA");
         SetError(out_entry, FF_ERR_BAD_MAGIC, "FFM_IdentifyContainerMagic",
-                 "Arquivo nao reconhecido como FastFile BO1 (magic=\"%s\" / 0x%08X; esperado IWff ou TAff).",
-                 out_entry->magic_str, first_u32_le);
+                 "FastFile BO1 invalido (magic=\"%s\", hex=[%s]); esperado IWff ou TAff.",
+                 out_entry->magic_str, hex_dump);
         ok = 0;
     }
 

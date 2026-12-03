@@ -1,4 +1,5 @@
 #include "bo1_zlib.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -444,6 +445,10 @@ static int ZlibDecompressInternal(const uint8_t* src, size_t src_len,
 
     BR_AlignByte(&br);
     size_t trailer_pos = exact_trailer_at_end ? (src_len - 4u) : br.byte_pos;
+    fprintf(stderr,
+            "[ZLIB DEBUG] src_len=%zu byte_pos=%zu bit_count=%d trailer_pos=%zu out_len=%zu exact=%d\n",
+            src_len, br.byte_pos, br.bit_count,
+            trailer_pos, ob->pos, exact_trailer_at_end);
     if (trailer_pos + 4u > src_len) return 0;
 
     uint32_t expected_adler = ((uint32_t)src[trailer_pos] << 24) |
